@@ -27,6 +27,13 @@
 
     <main class="container">
         <h1>Список статей</h1>
+        
+        <% if (isAuthenticated) { %>
+            <div class="articles-header-actions mb-3">
+                <a href="/articles/add" class="btn btn-success">➕ Додати статтю</a>
+            </div>
+        <% } %>
+
         <div class="articles-list">
             <% articles.forEach(function(article) { %>
                 <article class="article-card">
@@ -44,7 +51,18 @@
                                 <span class="tag"><%= tag %></span>
                             <% }); %>
                         </div>
-                        <a href="/articles/<%= article.id %>" class="btn">Читати далі</a>
+                        
+                        <div class="article-actions mt-2">
+                            <a href="/articles/<%= article._id %>" class="btn btn-info">Читати далі</a>
+                            
+                            <% if (isAuthenticated) { %>
+                                <a href="/articles/edit/<%= article._id %>" class="btn btn-sm btn-secondary">✍️ Редагувати</a>
+                                
+                                <form action="/articles/delete/<%= article._id %>" method="POST" style="display: inline;" onsubmit="return confirm('Ви впевнені, що хочете видалити статтю «<%= article.title %>»?');">
+                                    <button type="submit" class="btn btn-sm btn-danger">🗑️ Видалити</button>
+                                </form>
+                            <% } %>
+                        </div>
                     </div>
                 </article>
             <% }); %>
@@ -57,7 +75,7 @@
         <div class="footer-links">
             <a href="https://github.com/yurii0210/PUG-and-EJS-from-Express.git" target="_blank">GitHub</a>
     </div>
-  </div>
+    </div>
     </footer>
 </body>
 </html>

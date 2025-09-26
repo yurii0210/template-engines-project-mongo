@@ -1,4 +1,3 @@
-// server.js
 const express = require('express');
 const path = require('path');
 const session = require('express-session');
@@ -29,7 +28,6 @@ const userSchema = new mongoose.Schema({
 const User = mongoose.model('User', userSchema);
 
 const articleSchema = new mongoose.Schema({
-    id: Number, // Тимчасовий, краще використовувати _id MongoDB
     title: String,
     author: String,
     date: String,
@@ -40,6 +38,14 @@ const articleSchema = new mongoose.Schema({
 });
 const Article = mongoose.model('Article', articleSchema);
 
+const testSchema = new mongoose.Schema({
+    name: String,
+    value: Number,
+    category: String,
+    tags: [String]
+});
+const TestItem = mongoose.model('TestItem', testSchema);
+
 // --- Ініціалізація Express ---
 const app = express();
 const PORT = process.env.PORT || 3001;
@@ -47,6 +53,7 @@ const PORT = process.env.PORT || 3001;
 // --- Middleware ---
 app.use(express.static(path.join(__dirname, 'public')));
 app.use(express.urlencoded({ extended: false }));
+app.use(express.json());
 app.use(cookieParser());
 app.use(session({
     secret: 'mysecretkey',
@@ -60,7 +67,7 @@ app.use(session({
 app.use(passport.initialize());
 app.use(passport.session());
 
-// --- Passport ---
+// --- Passport Configuration ---
 passport.use(new LocalStrategy({ usernameField: 'email' },
     async (email, password, done) => {
         try {
@@ -90,15 +97,14 @@ function isAuthenticated(req, res, next) {
     res.redirect('/login');
 }
 
-// --- View engines ---
+// --- View engines & Global variables ---
 app.engine('pug', require('pug').__express);
 app.engine('ejs', require('ejs').renderFile);
 app.set('views', path.join(__dirname, 'views'));
 
-// --- Передача загальних змінних ---
 app.use((req, res, next) => {
     res.locals.isAuthenticated = req.isAuthenticated();
-    res.locals.user = req.user;
+    res.locals.user = req.user; // Передача об'єкта користувача
     res.locals.theme = req.cookies.theme || 'light';
     next();
 });
@@ -152,6 +158,7 @@ app.get('/', async (req, res) => {
     });
 });
 
+// --- Маршрути користувачів (Users) ---
 app.get('/users', async (req, res) => {
     const users = await User.find({});
     res.render('pug/users.pug', {
@@ -173,22 +180,81 @@ app.get('/users/:userId', async (req, res) => {
             currentPath: '/users'
         });
     } catch (err) {
-        res.status(404).send('Користувача не знайдено'); // Обробка невірних ID
+        if (err.kind === 'ObjectId') {
+            return res.status(404).send('Користувача не знайдено');
+        }
+        res.status(500).send('Помилка сервера при завантаженні користувача');
     }
 });
 
+// --- МАРШРУТ: Видалення користувача ---
+app.post('/users/delete/:userId', isAuthenticated, async (req, res, next) => {
+    const userId = req.params.userId;
+
+    try {
+        const result = await User.findByIdAndDelete(userId);
+
+        if (!result) {
+            return res.status(404).send('Користувача не знайдено для видалення.');
+        }
+
+        if (req.user && req.user._id.toString() === userId) {
+            req.logout(err => {
+                if (err) return next(err);
+                res.redirect('/');
+            });
+        } else {
+            res.redirect('/users');
+        }
+
+    } catch (err) {
+        if (err.kind === 'ObjectId') {
+             return res.status(400).send('Некоректний ідентифікатор користувача.');
+        }
+        console.error("Помилка при видаленні користувача:", err);
+        res.status(500).send('Помилка сервера при видаленні користувача.');
+    }
+});
+
+// --- Маршрути статей (Articles CRUD) ---
 app.get('/articles', async (req, res) => {
     try {
         const articles = await Article.find({});
         res.render('ejs/articles.ejs', {
             title: 'Список статей',
             articles,
-            currentPath: '/articles',
-            isAuthenticated: req.isAuthenticated()
+            currentPath: '/articles'
         });
     } catch (err) {
         console.error(err);
         res.status(500).send('Помилка завантаження статей');
+    }
+});
+
+app.get('/articles/add', isAuthenticated, (req, res) => {
+    res.render('pug/add-article.pug', {
+        title: 'Додати статтю',
+        currentPath: '/articles/add'
+    });
+});
+
+app.post('/articles/add', isAuthenticated, async (req, res) => {
+    try {
+        const { title, author, image, content, tags, category } = req.body;
+        const newArticle = new Article({
+            title,
+            author,
+            image,
+            content,
+            category,
+            tags: tags ? tags.split(',').map(tag => tag.trim()) : [],
+            date: new Date().toLocaleDateString('uk-UA')
+        });
+        await newArticle.save();
+        res.redirect('/articles');
+    } catch (err) {
+        console.error(err);
+        res.status(500).send('Помилка при додаванні статті.');
     }
 });
 
@@ -201,15 +267,127 @@ app.get('/articles/:articleId', async (req, res) => {
         res.render('ejs/article-details.ejs', {
             title: article.title,
             article,
-            currentPath: '/articles',
-            isAuthenticated: req.isAuthenticated()
+            currentPath: '/articles'
         });
     } catch (err) {
-        res.status(404).send('Статтю не знайдено'); // Обробка невірних ID
+        if (err.kind === 'ObjectId') {
+            return res.status(404).send('Статтю не знайдено');
+        }
+        res.status(500).send('Помилка сервера при завантаженні статті');
     }
 });
 
-// --- Обробка помилок ---
+// --- ДОДАТКОВІ МАРШРУТИ ДЛЯ ТЕСТОВОГО CRUD (використовуємо JSON) ---
+
+// 1. СТВОРЕННЯ (Create)
+// Реалізовано: insertOne та insertMany
+app.post('/db-ops/insert-one', isAuthenticated, async (req, res) => {
+    try {
+        const newItem = new TestItem({
+            name: req.body.name || 'New Item',
+            value: req.body.value || 100,
+            category: req.body.category || 'Demo' // Використовуємо category з тіла запиту
+        });
+        const result = await newItem.save();
+        res.status(201).json({ message: 'insertOne: Документ успішно додано', data: result });
+    } catch (error) {
+        res.status(500).json({ error: error.message });
+    }
+});
+
+app.post('/db-ops/insert-many', isAuthenticated, async (req, res) => {
+    try {
+        const items = req.body.items || [ // Дозволяємо передавати масив у тілі запиту
+            { name: 'Batch Item 1', value: 200, category: 'Batch' },
+            { name: 'Batch Item 2', value: 250, category: 'Batch' },
+        ];
+        const result = await TestItem.insertMany(items);
+        res.status(201).json({ message: 'insertMany: Документи успішно додано', data: result });
+    } catch (error) {
+        res.status(500).json({ error: error.message });
+    }
+});
+
+// 2. ОНОВЛЕННЯ (Update)
+// Реалізовано: updateOne, updateMany та replaceOne
+app.put('/db-ops/update-one/:id', isAuthenticated, async (req, res) => {
+    try {
+        const result = await TestItem.updateOne(
+            { _id: req.params.id },
+            { $set: { value: req.body.value || 999, category: req.body.category || 'Updated' } }
+        );
+        res.json({ message: 'updateOne: Документ оновлено', result });
+    } catch (error) {
+        if (error.kind === 'ObjectId') {
+             return res.status(400).json({ error: 'Некоректний ідентифікатор.' });
+        }
+        res.status(500).json({ error: error.message });
+    }
+});
+
+app.put('/db-ops/update-many', isAuthenticated, async (req, res) => {
+    try {
+        const result = await TestItem.updateMany(
+            { category: req.body.filterCategory || 'Batch' }, // Фільтруємо за категорією з тіла запиту або "Batch"
+            { $set: { tags: ['many-updated', 'batch-op'] } }
+        );
+        res.json({ message: `updateMany: Оновлено ${result.modifiedCount} документів`, result });
+    } catch (error) {
+        res.status(500).json({ error: error.message });
+    }
+});
+
+app.put('/db-ops/replace-one/:id', isAuthenticated, async (req, res) => {
+    try {
+        const result = await TestItem.replaceOne(
+            { _id: req.params.id },
+            { name: req.body.name || 'Replacement', value: req.body.value || 0, category: 'Replaced' }
+        );
+        res.json({ message: 'replaceOne: Документ замінено', result });
+    } catch (error) {
+         if (error.kind === 'ObjectId') {
+             return res.status(400).json({ error: 'Некоректний ідентифікатор.' });
+        }
+        res.status(500).json({ error: error.message });
+    }
+});
+
+// 3. ВИДАЛЕННЯ (Delete)
+// Реалізовано: deleteOne та deleteMany
+app.delete('/db-ops/delete-one/:id', isAuthenticated, async (req, res) => {
+    try {
+        const result = await TestItem.deleteOne({ _id: req.params.id });
+        res.json({ message: 'deleteOne: Документ видалено', result });
+    } catch (error) {
+        if (error.kind === 'ObjectId') {
+             return res.status(400).json({ error: 'Некоректний ідентифікатор.' });
+        }
+        res.status(500).json({ error: error.message });
+    }
+});
+
+app.delete('/db-ops/delete-many', isAuthenticated, async (req, res) => {
+    try {
+        const result = await TestItem.deleteMany({ category: req.body.category || 'Batch' }); // Видаляємо за категорією
+        res.json({ message: `deleteMany: Видалено ${result.deletedCount} документів`, result });
+    } catch (error) {
+        res.status(500).json({ error: error.message });
+    }
+});
+
+// 4. РОЗШИРЕНЕ ЧИТАННЯ (Advanced Read)
+// Реалізовано: find з проекцією (projection)
+app.get('/db-ops/find-with-projection', async (req, res) => {
+    try {
+        // Проекція: включити name та value, виключити _id
+        const result = await TestItem.find({}, { name: 1, value: 1, _id: 0 });
+        res.json({ message: 'find (з проекцією): Успішно', data: result });
+    } catch (error) {
+        res.status(500).json({ error: error.message });
+    }
+});
+
+// --- Обробка 404 та 500 помилок ---
 app.use((req, res) => res.status(404).send('Сторінку не знайдено'));
 app.use((err, req, res, next) => {
     console.error(err.stack);

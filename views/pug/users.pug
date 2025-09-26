@@ -1,7 +1,14 @@
 extends layout
 
 block content
-    h1 Список користувачів
+    .users-header
+        h1 Список користувачів
+        
+        // Кнопка "Додати користувача" (показує посилання на реєстрацію)
+        if isAuthenticated
+            .user-actions.mb-3
+                a.btn.btn-success(href="/register") ➕ Додати користувача
+                
     .users-grid
         each user in users
             .user-card
@@ -9,4 +16,16 @@ block content
                 h2= user.name
                 p= user.position
                 p.email= user.email
-                a.btn(href=`/users/${user.id}`) Детальніше
+                
+                .card-actions.mt-2
+                    // Кнопка "Детальніше"
+                    a.btn.btn-info(href=`/users/${user._id}`) Детальніше
+                    
+                    // Кнопки керування (для авторизованих)
+                    if isAuthenticated
+                        // Кнопка "Редагувати" (припускає, що існує маршрут /users/edit/:id)
+                        a.btn.btn-sm.btn-secondary(href=`/users/edit/${user._id}`) ✍️ Редагувати
+                        
+                        // Кнопка "Видалити" (використовує форму для POST-запиту)
+                         form.d-inline(action=`/users/delete/${user._id}`, method="POST", onsubmit=`return confirm('Ви впевнені, що хочете видалити користувача ${user.name}?');`)
+                        button.btn.btn-sm.btn-danger(type="submit") 🗑️ Видалити
